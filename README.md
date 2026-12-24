@@ -6,8 +6,8 @@ Generate an AI image straight from GitHub Actions using an **INT8-quantized** SD
 
 1. Open the repository's **Actions** tab.
 2. Select **Generate Image** (`gen.yml`) and click **Run workflow**.
-3. Enter a **prompt** (required string input) and optionally adjust the negative prompt, model, steps, size, or seed.
-4. Click **Run workflow** and wait for the job to finish (~5–10 minutes on the CPU runner at 512×512).
+3. Enter a **prompt** (required string input) and optionally adjust the model, steps, size, or seed.
+4. Click **Run workflow** and wait for the job to finish (~4–6 minutes for 8 steps at 512×512 on the CPU runner).
 5. Download the generated image from the **Artifacts** section of the workflow run (artifact name: `genmypic-image`, kept for 30 days).
 
 The job summary also shows the settings used (model, steps, size, seed, prompt).
@@ -17,9 +17,8 @@ The job summary also shows the settings used (model, steps, size, seed, prompt).
 | Input | Type | Default | Description |
 | --- | --- | --- | --- |
 | `prompt` | string | cozy cabin prompt | Text prompt describing the image to generate |
-| `negative_prompt` | string | `blurry, low quality, watermark, text` | Things to avoid |
 | `model` | choice | `sdxl-turbo` | `sdxl-turbo` or `hyper-sdxl` |
-| `steps` | choice | `8` | Sampling steps, **8–10** |
+| `steps` | choice | `8` | Sampling steps, **8–30** |
 | `width` / `height` | choice | `512` | 512, 768, or 1024 |
 | `seed` | string | `42` | Fixed seed for reproducibility; `-1` picks a random seed |
 
@@ -31,7 +30,7 @@ The workflow (`.github/workflows/gen.yml`) runs on `ubuntu-24.04` and:
 2. Downloads an INT8 (`q8_0` GGUF) model from Hugging Face:
    - **`sdxl-turbo`** (default): [`OlegSkutte/sdxl-turbo-GGUF`](https://huggingface.co/OlegSkutte/sdxl-turbo-GGUF) — `sd_xl_turbo_1.0.q8_0.gguf` (~3.9 GB), a single self-contained SDXL-Turbo checkpoint.
    - **`hyper-sdxl`**: [`kostakoff/stable-diffusion-xl-base-1.0-GGUF`](https://huggingface.co/kostakoff/stable-diffusion-xl-base-1.0-GGUF) — `sd_xl_base_1.0_0_Q8_0.gguf` (~4.2 GB) plus the [`ByteDance/Hyper-SD`](https://huggingface.co/ByteDance/Hyper-SD) `Hyper-SDXL-8steps-CFG-lora.safetensors` LoRA (~750 MB). Hyper-SDXL is designed for 8 steps with CFG.
-3. Runs `sd-cli` for text-to-image generation with 8–10 sampling steps on CPU (euler sampler, 4 threads by default).
+3. Runs `sd-cli` for text-to-image generation with 8–30 sampling steps on CPU (euler sampler, 4 threads by default).
 4. Uploads the resulting PNG (plus `info.md` with the prompt/settings) via `actions/upload-artifact`.
 
 ## Example local run
@@ -48,7 +47,6 @@ curl -fsSL -o models/sd_xl_turbo_1.0.q8_0.gguf \
 ./bin/sd-cli \
   -m models/sd_xl_turbo_1.0.q8_0.gguf \
   -p "a cozy wooden cabin in a snowy forest at sunset, warm glowing windows, ultra detailed photograph" \
-  -n "blurry, low quality, watermark, text" \
   --steps 8 --cfg-scale 1.0 --sampling-method euler \
   -W 512 -H 512 -s 42 -t "$(nproc)" \
   -o output/image.png
@@ -68,7 +66,7 @@ For Hyper-SDXL locally, use the base GGUF with:
 
 ## Notes
 
-- Generation runs on CPU, so higher resolutions (768/1024) and 9–10 steps take noticeably longer. 512×512 with 8 steps is the fastest configuration.
-- `steps` is validated to the 8–10 range, as requested.
+- Generation runs on CPU, so higher resolutions (768/1024) and more steps take noticeably longer. 512×512 with 8 steps is the fastest configuration.
+- `steps` accepts values from 8 to 30 (validated in the workflow).
 - The pinned `stable-diffusion.cpp` release can be updated in the `env:` block of `gen.yml` (update the release tag, asset name, and URL together).
 - Models are downloaded fresh on every run (no model files are stored in the repo).
