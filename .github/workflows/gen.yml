@@ -170,7 +170,7 @@ jobs:
           # Validate inputs (workflow_dispatch choices already constrain these,
           # but re-check so the CLI invocation is always safe).
           [[ "$STEPS" =~ ^[0-9]+$ ]] || { echo "steps must be an integer (got: $STEPS)" >&2; exit 1; }
-          if [ "$STEPS" -lt 8 ] || [ "$STEPS" -gt 30 ]; then
+          if [ "$STEPS" -lt 8 ] || [ "$STEPS" -gt 300 ]; then
             echo "steps must be between 8 and 30 (got: $STEPS)" >&2
             exit 1
           fi
