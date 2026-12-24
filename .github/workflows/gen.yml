@@ -96,7 +96,6 @@ jobs:
   generate:
     name: Generate image (${{ inputs.model }}, ${{ inputs.steps }} steps)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
     env:
       PROMPT: ${{ inputs.prompt }}
       MODEL: ${{ inputs.model }}
