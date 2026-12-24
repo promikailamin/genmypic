@@ -1,0 +1,6 @@
+# Local test artifacts (models are downloaded at workflow runtime)
+/bin/
+/models/
+/output/
+/sd-cpp.zip
+*.png

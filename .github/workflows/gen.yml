@@ -1,0 +1,238 @@
+name: Generate Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Text prompt describing the image to generate"
+        required: true
+        type: string
+        default: "a cozy wooden cabin in a snowy forest at sunset, warm glowing windows, ultra detailed photograph"
+      negative_prompt:
+        description: "Things to avoid in the image"
+        required: false
+        type: string
+        default: "blurry, low quality, watermark, text"
+      model:
+        description: "INT8 model to run (SDXL-Turbo q8_0 or Hyper-SDXL 8-step on SDXL q8_0)"
+        required: false
+        type: choice
+        default: sdxl-turbo
+        options:
+          - sdxl-turbo
+          - hyper-sdxl
+      steps:
+        description: "Sampling steps (8-10)"
+        required: false
+        type: choice
+        default: "8"
+        options:
+          - "8"
+          - "9"
+          - "10"
+      width:
+        description: "Output image width in pixels"
+        required: false
+        type: choice
+        default: "512"
+        options:
+          - "512"
+          - "768"
+          - "1024"
+      height:
+        description: "Output image height in pixels"
+        required: false
+        type: choice
+        default: "512"
+        options:
+          - "512"
+          - "768"
+          - "1024"
+      seed:
+        description: "Seed for reproducibility (-1 for a random seed)"
+        required: false
+        type: string
+        default: "42"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: genmypic-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Pinned for reproducible CLI flags. Check
+  # https://github.com/leejet/stable-diffusion.cpp/releases for newer builds.
+  SD_CPP_RELEASE: master-1300-43c763e
+  SD_CPP_ASSET: sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip
+
+  # INT8 (q8_0 GGUF) SDXL-Turbo, single self-contained file (~3.9 GB).
+  TURBO_MODEL_URL: https://huggingface.co/OlegSkutte/sdxl-turbo-GGUF/resolve/main/sd_xl_turbo_1.0.q8_0.gguf
+  TURBO_MODEL_FILE: sd_xl_turbo_1.0.q8_0.gguf
+
+  # INT8 (q8_0 GGUF) SDXL base (~4.2 GB) + Hyper-SDXL 8-step CFG LoRA (~750 MB).
+  HYPER_BASE_URL: https://huggingface.co/kostakoff/stable-diffusion-xl-base-1.0-GGUF/resolve/main/sd_xl_base_1.0_0_Q8_0.gguf
+  HYPER_BASE_FILE: sd_xl_base_1.0_0_Q8_0.gguf
+  HYPER_LORA_URL: https://huggingface.co/ByteDance/Hyper-SD/resolve/main/Hyper-SDXL-8steps-CFG-lora.safetensors
+  HYPER_LORA_FILE: Hyper-SDXL-8steps-CFG-lora.safetensors
+
+jobs:
+  generate:
+    name: Generate image (${{ inputs.model }}, ${{ inputs.steps }} steps)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PROMPT: ${{ inputs.prompt }}
+      NEGATIVE_PROMPT: ${{ inputs.negative_prompt }}
+      MODEL: ${{ inputs.model }}
+      STEPS: ${{ inputs.steps }}
+      WIDTH: ${{ inputs.width }}
+      HEIGHT: ${{ inputs.height }}
+      SEED: ${{ inputs.seed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h /
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends unzip curl ca-certificates
+          unzip -v | head -1
+          curl --version | head -1
+
+      - name: Download stable-diffusion.cpp (inference tool)
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          url="https://github.com/leejet/stable-diffusion.cpp/releases/download/${SD_CPP_RELEASE}/${SD_CPP_ASSET}"
+          echo "Downloading $url"
+          curl -fsSL --retry 5 --retry-delay 5 -o sd-cpp.zip "$url"
+          unzip -q -o sd-cpp.zip -d bin
+          rm -f sd-cpp.zip
+          chmod +x bin/sd-cli
+          ./bin/sd-cli --version
+
+      - name: Download INT8 model from Hugging Face
+        run: |
+          set -euo pipefail
+          mkdir -p models
+          case "$MODEL" in
+            sdxl-turbo)
+              echo "Downloading SDXL-Turbo INT8 (q8_0 GGUF)..."
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$TURBO_MODEL_FILE" "$TURBO_MODEL_URL"
+              ls -lh "models/$TURBO_MODEL_FILE"
+              ;;
+            hyper-sdxl)
+              echo "Downloading SDXL base INT8 (q8_0 GGUF) + Hyper-SDXL 8-step LoRA..."
+              mkdir -p models/loras
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$HYPER_BASE_FILE" "$HYPER_BASE_URL" &
+              base_pid=$!
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/loras/$HYPER_LORA_FILE" "$HYPER_LORA_URL" &
+              lora_pid=$!
+              wait "$base_pid"
+              wait "$lora_pid"
+              ls -lh "models/$HYPER_BASE_FILE" "models/loras/$HYPER_LORA_FILE"
+              ;;
+            *)
+              echo "Unknown model: $MODEL" >&2
+              exit 1
+              ;;
+          esac
+          df -h /
+
+      - name: Generate image (8-10 steps)
+        id: gen
+        run: |
+          set -euo pipefail
+
+          # Validate inputs (workflow_dispatch choices already constrain these,
+          # but re-check so the CLI invocation is always safe).
+          case "$STEPS" in
+            8|9|10) ;;
+            *) echo "steps must be between 8 and 10 (got: $STEPS)" >&2; exit 1 ;;
+          esac
+          for dim in "$WIDTH" "$HEIGHT"; do
+            case "$dim" in
+              512|768|1024) ;;
+              *) echo "width/height must be one of 512, 768, 1024 (got: $dim)" >&2; exit 1 ;;
+            esac
+          done
+          [[ "$SEED" =~ ^-?[0-9]+$ ]] || { echo "seed must be an integer (got: $SEED)" >&2; exit 1; }
+          if [ "$SEED" -lt 0 ]; then
+            SEED=$(( (RANDOM << 15) | RANDOM ))
+            echo "Random seed chosen: $SEED"
+          fi
+          echo "seed=$SEED" >> "$GITHUB_OUTPUT"
+
+          mkdir -p output
+          OUT="output/genmypic_${MODEL}_${STEPS}steps_seed${SEED}.png"
+          FULL_PROMPT="$PROMPT"
+
+          case "$MODEL" in
+            sdxl-turbo)
+              # SDXL-Turbo is CFG-distilled: cfg-scale 1.0, euler sampler.
+              model_args=(-m "models/$TURBO_MODEL_FILE" --cfg-scale 1.0 --sampling-method euler)
+              ;;
+            hyper-sdxl)
+              # Hyper-SDXL 8-step CFG LoRA: CFG scale 5-8 is supported; use 5.0.
+              # The LoRA is selected by its <lora:NAME:WEIGHT> tag in the prompt.
+              FULL_PROMPT="${PROMPT}<lora:${HYPER_LORA_FILE%.safetensors}:1>"
+              model_args=(-m "models/$HYPER_BASE_FILE" --lora-model-dir models/loras --cfg-scale 5.0 --sampling-method euler)
+              ;;
+            *)
+              echo "Unknown model: $MODEL" >&2
+              exit 1
+              ;;
+          esac
+
+          ./bin/sd-cli \
+            "${model_args[@]}" \
+            -p "$FULL_PROMPT" \
+            -n "$NEGATIVE_PROMPT" \
+            --steps "$STEPS" \
+            -W "$WIDTH" \
+            -H "$HEIGHT" \
+            -s "$SEED" \
+            -t "$(nproc)" \
+            -o "$OUT"
+
+          test -s "$OUT"
+          echo "image=$OUT" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Generated image"
+            echo ""
+            echo "| Setting | Value |"
+            echo "|---|---|"
+            echo "| Model | \`$MODEL\` (INT8 / q8_0) |"
+            echo "| Steps | $STEPS |"
+            echo "| Size | ${WIDTH}x${HEIGHT} |"
+            echo "| Seed | $SEED |"
+            echo "| File | \`$OUT\` |"
+            echo ""
+            echo "**Prompt:** $PROMPT"
+            echo ""
+            echo "**Negative prompt:** $NEGATIVE_PROMPT"
+            echo ""
+            echo "Download the image from the **Artifacts** section of this workflow run."
+          } > output/info.md
+          cat output/info.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload generated image as artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: genmypic-image
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
