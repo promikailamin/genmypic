@@ -45,7 +45,10 @@ on:
           - "28"
           - "29"
           - "30"
+          - "100"
+          - "150"
           - "200"
+          - "300"
       width:
         description: "Output image width in pixels"
         required: false
