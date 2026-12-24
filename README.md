@@ -7,7 +7,7 @@ Generate an AI image straight from GitHub Actions using an **INT8-quantized** SD
 1. Open the repository's **Actions** tab.
 2. Select **Generate Image** (`gen.yml`) and click **Run workflow**.
 3. Enter a **prompt** (required string input) and optionally adjust the model, steps, size, or seed.
-4. Click **Run workflow** and wait for the job to finish (~4–6 minutes for 8 steps at 512×512 on the CPU runner).
+4. Click **Run workflow** and wait for the job to finish (~4–5 minutes for 8 steps at 512×512 with SDXL-Turbo, ~7 minutes with Hyper-SDXL, on the 4-vCPU CPU runner).
 5. Download the generated image from the **Artifacts** section of the workflow run (artifact name: `genmypic-image`, kept for 30 days).
 
 The job summary also shows the settings used (model, steps, size, seed, prompt).
