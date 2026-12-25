@@ -53,6 +53,39 @@ The workflow (`.github/workflows/gen.yml`) runs on `ubuntu-24.04` and:
 3. Runs `sd-cli` for text-to-image generation on CPU (4 threads, using `nproc`).
 4. Uploads the resulting PNG (plus `info.md` with the prompt/settings) via `actions/upload-artifact`.
 
+## Web UI (chat-style create + edit)
+
+The **Web UI (Image Chat)** workflow (`.github/workflows/web_ui.yml`) starts an interactive chat page on the runner and exposes it through a free **Cloudflare Quick Tunnel** (`https://*.trycloudflare.com`).
+
+1. Open **Actions → Web UI (Image Chat) → Run workflow**.
+2. Choose a `model` (`realistic-vision-5.1` by default, or `sdxl-turbo`, `hyper-sdxl`, `sdxl-1.0`) and a `timeout_minutes` lifetime (default `330`, max `345`).
+3. Wait for the **Start Cloudflare Quick Tunnel and keep web UI online** step; the public URL is printed in the log and in the run's **job summary**.
+4. Open the URL:
+   - **Create:** type a prompt and click **Generate** (no image attached).
+   - **Edit:** click **Add image** (or drag & drop a PNG/JPEG/WebP), describe the change you want, adjust **Edit strength** if needed, and click **Generate**.
+   - **Iterate:** click **Edit this image** on a generated result to feed it back into the editor as the next input image.
+   - **Settings:** adjust steps, size (512/768/1024), seed, and edit strength from the composer's **Settings** panel.
+
+How it works:
+
+- `web_ui/server.py` is a small Flask app backed by the same pinned `sd-cli` binary and model downloads as `gen.yml`. Text prompts use text-to-image; uploaded images use image-to-image (`sd-cli -i <input> --strength <value>`).
+- Because the runner is CPU-only, generation is serialized through a single background worker. `POST /api/generate` returns a job id immediately and the page polls `/api/jobs/<id>` every 2 seconds, keeping each HTTP request short so it works reliably through the Cloudflare tunnel.
+- Uploaded images are EXIF-rotated, converted to RGB, and center-cropped to the selected square size before editing.
+- `web_ui/index.html` is the self-contained chat interface (no external CDNs or JS dependencies).
+- `cloudflared` is downloaded in the workflow (pinned to `2026.12.2`) and runs `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:7860`; the URL changes on every run and only works while that workflow run is active.
+- The Quick Tunnel is public and has no login, so anyone with the URL can generate images while the run is online. Each image can take several minutes on CPU (for example ~4–5 minutes for 8 steps at 512×512 with Realistic Vision V5.1).
+
+If you want to run the Web UI locally, install `python3-flask` and `python3-pil`, then:
+
+```bash
+SD_CLI=./bin/sd-cli \
+SD_MODEL_PATH=./models/Realistic_Vision_V5.1_fp16-no-ema.safetensors \
+SD_MODEL_TYPE=q8_0 SD_CFG_SCALE=5.0 SD_SAMPLER=dpm++2m SD_SCHEDULER=karras \
+MODEL_NAME=realistic-vision-5.1 DEFAULT_STEPS=20 DEFAULT_WIDTH=512 DEFAULT_HEIGHT=512 \
+python3 web_ui/server.py
+# open http://127.0.0.1:7860
+```
+
 ## Example local runs
 
 Download the tool once:

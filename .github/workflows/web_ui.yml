@@ -1,0 +1,384 @@
+name: Web UI (Image Chat)
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model to serve in the web UI"
+        required: false
+        type: choice
+        default: realistic-vision-5.1
+        options:
+          - realistic-vision-5.1
+          - sdxl-turbo
+          - hyper-sdxl
+          - sdxl-1.0
+      timeout_minutes:
+        description: "Minutes to keep the web UI and Cloudflare Quick Tunnel online (1-345)"
+        required: true
+        default: 330
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: genmypic-web-ui
+  cancel-in-progress: false
+
+env:
+  # Pinned for reproducible CLI flags.
+  SD_CPP_RELEASE: master-1300-43c763e
+  SD_CPP_ASSET: sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip
+  CLOUDFLARED_VERSION: 2026.12.2
+
+  # Models (same sources as gen.yml).
+  TURBO_MODEL_URL: https://huggingface.co/OlegSkutte/sdxl-turbo-GGUF/resolve/main/sd_xl_turbo_1.0.q8_0.gguf
+  TURBO_MODEL_FILE: sd_xl_turbo_1.0.q8_0.gguf
+
+  SDXL_BASE_URL: https://huggingface.co/kostakoff/stable-diffusion-xl-base-1.0-GGUF/resolve/main/sd_xl_base_1.0_0_Q8_0.gguf
+  SDXL_BASE_FILE: sd_xl_base_1.0_0_Q8_0.gguf
+
+  HYPER_LORA_URL: https://huggingface.co/ByteDance/Hyper-SD/resolve/main/Hyper-SDXL-8steps-CFG-lora.safetensors
+  HYPER_LORA_FILE: Hyper-SDXL-8steps-CFG-lora.safetensors
+
+  REALISTIC_VISION_URL: https://huggingface.co/SG161222/Realistic_Vision_V5.1_noVAE/resolve/main/Realistic_Vision_V5.1_fp16-no-ema.safetensors
+  REALISTIC_VISION_FILE: Realistic_Vision_V5.1_fp16-no-ema.safetensors
+
+  WEB_UI_PORT: "7860"
+
+jobs:
+  web_ui:
+    name: Web UI (${{ inputs.model }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            unzip curl ca-certificates python3-flask python3-pil
+          python3 -c "import flask, PIL; print('flask', flask.__version__, 'Pillow', PIL.__version__)"
+
+      - name: Download stable-diffusion.cpp (inference tool)
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          url="https://github.com/leejet/stable-diffusion.cpp/releases/download/${SD_CPP_RELEASE}/${SD_CPP_ASSET}"
+          echo "Downloading $url"
+          curl -fsSL --retry 5 --retry-delay 5 -o sd-cpp.zip "$url"
+          unzip -q -o sd-cpp.zip -d bin
+          rm -f sd-cpp.zip
+          chmod +x bin/sd-cli
+          ./bin/sd-cli --version
+          echo "SD_CLI=$GITHUB_WORKSPACE/bin/sd-cli" >> "$GITHUB_ENV"
+
+      - name: Download model and configure web UI
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          set -euo pipefail
+          mkdir -p models
+
+          write_env() {
+            local name="$1"
+            local value="${2:-}"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+          }
+
+          case "$MODEL" in
+            realistic-vision-5.1)
+              echo "Downloading Realistic Vision V5.1 (SD 1.5) fp16 checkpoint..."
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$REALISTIC_VISION_FILE" "$REALISTIC_VISION_URL"
+              ls -lh "models/$REALISTIC_VISION_FILE"
+              write_env MODEL_NAME "realistic-vision-5.1"
+              write_env SD_MODEL_PATH "$PWD/models/$REALISTIC_VISION_FILE"
+              write_env SD_MODEL_TYPE "q8_0"
+              write_env SD_CFG_SCALE "5.0"
+              write_env SD_SAMPLER "dpm++2m"
+              write_env SD_SCHEDULER "karras"
+              write_env SD_LORA_MODEL_DIR ""
+              write_env SD_PROMPT_SUFFIX ""
+              write_env DEFAULT_STEPS "20"
+              write_env DEFAULT_WIDTH "512"
+              write_env DEFAULT_HEIGHT "512"
+              ;;
+            sdxl-turbo)
+              echo "Downloading SDXL-Turbo INT8 (q8_0 GGUF)..."
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$TURBO_MODEL_FILE" "$TURBO_MODEL_URL"
+              ls -lh "models/$TURBO_MODEL_FILE"
+              write_env MODEL_NAME "sdxl-turbo"
+              write_env SD_MODEL_PATH "$PWD/models/$TURBO_MODEL_FILE"
+              write_env SD_MODEL_TYPE ""
+              write_env SD_CFG_SCALE "1.0"
+              write_env SD_SAMPLER "euler"
+              write_env SD_SCHEDULER ""
+              write_env SD_LORA_MODEL_DIR ""
+              write_env SD_PROMPT_SUFFIX ""
+              write_env DEFAULT_STEPS "8"
+              write_env DEFAULT_WIDTH "512"
+              write_env DEFAULT_HEIGHT "512"
+              ;;
+            hyper-sdxl)
+              echo "Downloading SDXL-base INT8 (q8_0 GGUF) + Hyper-SDXL 8-step LoRA..."
+              mkdir -p models/loras
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$SDXL_BASE_FILE" "$SDXL_BASE_URL" &
+              base_pid=$!
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/loras/$HYPER_LORA_FILE" "$HYPER_LORA_URL" &
+              lora_pid=$!
+              wait "$base_pid"
+              wait "$lora_pid"
+              ls -lh "models/$SDXL_BASE_FILE" "models/loras/$HYPER_LORA_FILE"
+              write_env MODEL_NAME "hyper-sdxl"
+              write_env SD_MODEL_PATH "$PWD/models/$SDXL_BASE_FILE"
+              write_env SD_MODEL_TYPE ""
+              write_env SD_CFG_SCALE "5.0"
+              write_env SD_SAMPLER "euler"
+              write_env SD_SCHEDULER ""
+              write_env SD_LORA_MODEL_DIR "$PWD/models/loras"
+              write_env SD_PROMPT_SUFFIX "<lora:${HYPER_LORA_FILE%.safetensors}:1>"
+              write_env DEFAULT_STEPS "8"
+              write_env DEFAULT_WIDTH "512"
+              write_env DEFAULT_HEIGHT "512"
+              ;;
+            sdxl-1.0)
+              echo "Downloading SDXL 1.0 base INT8 (q8_0 GGUF)..."
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$SDXL_BASE_FILE" "$SDXL_BASE_URL"
+              ls -lh "models/$SDXL_BASE_FILE"
+              write_env MODEL_NAME "sdxl-1.0"
+              write_env SD_MODEL_PATH "$PWD/models/$SDXL_BASE_FILE"
+              write_env SD_MODEL_TYPE ""
+              write_env SD_CFG_SCALE "7.0"
+              write_env SD_SAMPLER "dpm++2m"
+              write_env SD_SCHEDULER "karras"
+              write_env SD_LORA_MODEL_DIR ""
+              write_env SD_PROMPT_SUFFIX ""
+              write_env DEFAULT_STEPS "20"
+              write_env DEFAULT_WIDTH "512"
+              write_env DEFAULT_HEIGHT "512"
+              ;;
+            *)
+              echo "Unknown model: $MODEL" >&2
+              exit 1
+              ;;
+          esac
+
+          df -h /
+
+      - name: Start web UI server
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/webui.log"
+          PID_FILE="$RUNNER_TEMP/webui.pid"
+
+          echo "Starting genmypic web UI on 127.0.0.1:${WEB_UI_PORT} ..."
+          nohup python3 web_ui/server.py > "$LOG" 2>&1 &
+          SERVER_PID=$!
+          echo "$SERVER_PID" > "$PID_FILE"
+          echo "Web UI PID: $SERVER_PID"
+
+          READY=0
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "Web UI server exited during startup"
+              tail -n 100 "$LOG" || true
+              exit 1
+            fi
+            if curl -fsS --max-time 3 "http://127.0.0.1:${WEB_UI_PORT}/api/health" >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$READY" != "1" ]; then
+            echo "Web UI server did not become ready in time"
+            tail -n 100 "$LOG" || true
+            exit 1
+          fi
+
+          echo "Web UI server is ready:"
+          curl -fsS "http://127.0.0.1:${WEB_UI_PORT}/api/health"; echo
+          curl -fsS "http://127.0.0.1:${WEB_UI_PORT}/api/config"; echo
+          echo "server log:"
+          tail -n 20 "$LOG" || true
+
+      - name: Install cloudflared
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/cloudflared"
+          url="https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64"
+          echo "Downloading $url"
+          curl -fsSL --retry 5 --retry-delay 5 -o "$BIN" "$url"
+          chmod +x "$BIN"
+          "$BIN" --version
+          echo "CLOUDFLARED_BIN=$BIN" >> "$GITHUB_ENV"
+
+      - name: Start Cloudflare Quick Tunnel
+        env:
+          TIMEOUT: ${{ inputs.timeout_minutes }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$TIMEOUT" =~ ^[0-9]+$ ]] || [ "$TIMEOUT" -lt 1 ] || [ "$TIMEOUT" -gt 345 ]; then
+            echo "timeout_minutes must be an integer between 1 and 345 (got: $TIMEOUT)" >&2
+            exit 1
+          fi
+
+          LOG="$RUNNER_TEMP/cloudflared.log"
+          WEBUI_LOG="$RUNNER_TEMP/webui.log"
+          LOCAL_URL="http://127.0.0.1:${WEB_UI_PORT}"
+
+          # Verify server before exposing it.
+          curl -fsS --max-time 10 "$LOCAL_URL/api/health" >/dev/null
+
+          echo "Starting Cloudflare Quick Tunnel..."
+          nohup "$CLOUDFLARED_BIN" tunnel --no-autoupdate --url "$LOCAL_URL" > "$LOG" 2>&1 &
+          TUNNEL_PID=$!
+          echo "$TUNNEL_PID" > "$RUNNER_TEMP/cloudflared.pid"
+          echo "cloudflared PID: $TUNNEL_PID"
+
+          URL=""
+          for _ in $(seq 1 90); do
+            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.trycloudflare\.com' "$LOG" | head -1 || true)
+            if [ -n "$URL" ]; then
+              break
+            fi
+            if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+              echo "Cloudflare Quick Tunnel failed"
+              cat "$LOG"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          if [ -z "$URL" ]; then
+            echo "Could not obtain Cloudflare Quick Tunnel URL"
+            cat "$LOG"
+            exit 1
+          fi
+
+          echo "Cloudflare Quick Tunnel URL: $URL"
+
+          # Wait for the public URL to serve the web UI.
+          PUBLIC_STATUS="000"
+          for _ in $(seq 1 60); do
+            PUBLIC_STATUS=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/public-health.json" -w "%{http_code}" "$URL/api/health" || true)
+            if [ "$PUBLIC_STATUS" = "200" ]; then
+              break
+            fi
+            echo "Public health status: $PUBLIC_STATUS"
+            sleep 3
+          done
+
+          if [ "$PUBLIC_STATUS" != "200" ]; then
+            echo "Public URL verification failed (HTTP $PUBLIC_STATUS)"
+            echo "===== LOCAL HEALTH ====="
+            curl -i --max-time 10 "$LOCAL_URL/api/health" || true
+            echo "===== PUBLIC HEALTH ====="
+            curl -i --max-time 20 "$URL/api/health" || true
+            echo "===== TUNNEL LOG ====="
+            cat "$LOG" || true
+            echo "===== WEB UI LOG ====="
+            tail -n 100 "$WEBUI_LOG" || true
+            exit 1
+          fi
+
+          echo "Public web UI is working!"
+          cat "$RUNNER_TEMP/public-health.json" || true
+          echo
+
+          printf '%s\n' "$URL" > "$RUNNER_TEMP/web-ui-url.txt"
+
+          {
+            echo "## genmypic Web UI"
+            echo ""
+            echo "| Property | Value |"
+            echo "|---|---|"
+            echo "| Public URL | $URL |"
+            echo "| Model | \`${MODEL_NAME}\` |"
+            echo "| Default steps / size | ${DEFAULT_STEPS} steps, ${DEFAULT_WIDTH}x${DEFAULT_HEIGHT} |"
+            echo "| Tunnel | Cloudflare Quick Tunnel (free, random \`trycloudflare.com\` URL per run) |"
+            echo "| Status | Online |"
+            echo "| Lifetime | $TIMEOUT minutes |"
+            echo ""
+            echo "Open the **Public URL** above to use the chat UI."
+            echo ""
+            echo "- **Create:** type a prompt and click **Generate** (no image attached)."
+            echo "- **Edit:** click **Add image** (or drag & drop a PNG/JPEG/WebP), describe the change, optionally adjust **Edit strength**, and click **Generate**."
+            echo "- **Iterate:** click **Edit this image** on a generated result to use it as the next input."
+            echo ""
+            echo "> The Quick Tunnel URL is random and only works while this workflow run is active. Anyone with the URL can use the UI; the runner is CPU-only, so each image can take several minutes."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo ""
+          echo "=========================================="
+          echo "        genmypic WEB UI ONLINE"
+          echo "=========================================="
+          echo "URL: $URL"
+          echo "Model: ${MODEL_NAME}"
+          echo "Timeout: $TIMEOUT minutes"
+          echo "=========================================="
+
+      - name: Upload web UI URL info
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-ui-url
+          path: ${{ runner.temp }}/web-ui-url.txt
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Keep web UI online
+        env:
+          TIMEOUT: ${{ inputs.timeout_minutes }}
+        run: |
+          set -euo pipefail
+
+          LOG="$RUNNER_TEMP/cloudflared.log"
+          WEBUI_LOG="$RUNNER_TEMP/webui.log"
+          TUNNEL_PID="$(cat "$RUNNER_TEMP/cloudflared.pid")"
+          WEBUI_PID="$(cat "$RUNNER_TEMP/webui.pid")"
+
+          elapsed=0
+          limit=$((TIMEOUT * 60))
+
+          echo "Keeping web UI and tunnel online for $TIMEOUT minutes..."
+          while [ "$elapsed" -lt "$limit" ]; do
+            if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+              echo "Tunnel disconnected"
+              cat "$LOG" || true
+              exit 1
+            fi
+            if ! kill -0 "$WEBUI_PID" 2>/dev/null; then
+              echo "Web UI server stopped"
+              tail -n 100 "$WEBUI_LOG" || true
+              exit 1
+            fi
+            sleep 10
+            elapsed=$((elapsed + 10))
+          done
+
+          echo "Web UI lifetime completed"
+
+      - name: Stop web UI and tunnel
+        if: always()
+        run: |
+          for file in "$RUNNER_TEMP/cloudflared.pid" "$RUNNER_TEMP/webui.pid"; do
+            if [ -f "$file" ]; then
+              pid="$(cat "$file" || true)"
+              if [ -n "$pid" ]; then
+                kill "$pid" 2>/dev/null || true
+              fi
+              rm -f "$file"
+            fi
+          done

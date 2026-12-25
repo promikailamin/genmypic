@@ -4,3 +4,5 @@
 /output/
 /sd-cpp.zip
 *.png
+__pycache__/
+*.pyc

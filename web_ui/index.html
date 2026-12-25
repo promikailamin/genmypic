@@ -1,0 +1,1411 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>genmypic · Image Chat</title>
+  <style>
+    :root {
+      --bg: #090d15;
+      --bg-soft: #0f1522;
+      --panel: #131b2b;
+      --panel-2: #182236;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #e9eef8;
+      --muted: #8e9bb4;
+      --muted-2: #6f7d98;
+      --accent: #7c6cff;
+      --accent-2: #3ec7f4;
+      --accent-soft: rgba(124, 108, 255, 0.16);
+      --danger: #ff6b7d;
+      --ok: #42d392;
+      --user: #1b2740;
+      --radius: 18px;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      background:
+        radial-gradient(1100px 620px at 12% -10%, rgba(124, 108, 255, 0.20), transparent 60%),
+        radial-gradient(900px 540px at 100% 0%, rgba(62, 199, 244, 0.12), transparent 55%),
+        var(--bg);
+      color: var(--text);
+    }
+
+    body { overflow: hidden; }
+
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; }
+    a { color: var(--accent-2); }
+
+    .app {
+      width: min(1060px, 100%);
+      height: 100dvh;
+      margin: 0 auto;
+      padding: 0 16px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 2px 12px;
+      flex: 0 0 auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      flex: 0 0 auto;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 8px 24px rgba(124, 108, 255, 0.35);
+    }
+
+    .brand-mark svg { width: 21px; height: 21px; }
+
+    .brand-text { min-width: 0; }
+    .brand-title {
+      font-weight: 750;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-title span {
+      font-weight: 500;
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0;
+      border-left: 1px solid var(--border-strong);
+      padding-left: 8px;
+    }
+    .brand-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted-2);
+      flex: 0 0 auto;
+    }
+    .status-dot.online { background: var(--ok); box-shadow: 0 0 0 3px rgba(66, 211, 146, 0.14); }
+    .status-dot.offline { background: var(--danger); }
+
+    .topbar-spacer { flex: 1 1 auto; }
+
+    .model-pill {
+      max-width: 270px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 7px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(19, 27, 43, 0.8);
+      color: #cfd8ee;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: rgba(19, 27, 43, 0.75);
+      color: #cdd6ea;
+      padding: 8px 12px;
+      border-radius: 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+    .ghost-btn:hover { background: var(--panel-2); border-color: var(--border-strong); }
+    .ghost-btn:active { transform: translateY(1px); }
+    .ghost-btn svg { width: 14px; height: 14px; }
+
+    /* Chat area */
+    .messages {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 8px 4px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      scroll-behavior: smooth;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.18) transparent;
+    }
+    .messages::-webkit-scrollbar { width: 8px; }
+    .messages::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+
+    .welcome {
+      margin: auto 0;
+      padding: 20px 8px 10px;
+      text-align: center;
+      max-width: 720px;
+      align-self: center;
+    }
+    .welcome-icon {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 16px;
+      border-radius: 20px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(124, 108, 255, 0.26), rgba(62, 199, 244, 0.18));
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: var(--shadow);
+    }
+    .welcome-icon svg { width: 34px; height: 34px; }
+    .welcome h1 {
+      margin: 0 0 8px;
+      font-size: clamp(24px, 4vw, 34px);
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+    }
+    .welcome p {
+      margin: 0 auto;
+      color: var(--muted);
+      font-size: 14.5px;
+      line-height: 1.55;
+      max-width: 560px;
+    }
+    .welcome .hint-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+      color: var(--muted-2);
+      font-size: 12px;
+    }
+    .hint-chip {
+      border: 1px solid var(--border);
+      background: rgba(19, 27, 43, 0.6);
+      padding: 5px 10px;
+      border-radius: 99px;
+    }
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 20px;
+    }
+    .example-chip {
+      border: 1px solid var(--border);
+      background: rgba(19, 27, 43, 0.85);
+      color: #cbd5ea;
+      padding: 9px 13px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      line-height: 1.35;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      max-width: 100%;
+      text-align: left;
+    }
+    .example-chip:hover { background: var(--panel-2); border-color: var(--border-strong); transform: translateY(-1px); }
+
+    .message {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      max-width: 88%;
+      animation: msgIn 0.22s ease both;
+    }
+    .message.user { align-self: flex-end; flex-direction: row-reverse; }
+    .message.assistant { align-self: flex-start; }
+
+    @keyframes msgIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      margin-top: 2px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+    }
+    .message.user .avatar { background: var(--accent-soft); color: #cfc8ff; border-color: rgba(124,108,255,0.3); }
+    .message.assistant .avatar { background: linear-gradient(135deg, rgba(124, 108, 255, 0.25), rgba(62, 199, 244, 0.18)); color: #e6f7ff; }
+    .avatar svg { width: 16px; height: 16px; }
+
+    .bubble {
+      min-width: 0;
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      background: rgba(19, 27, 43, 0.88);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.18);
+    }
+    .message.assistant .bubble { background: rgba(15, 21, 34, 0.84); }
+    .message.user .bubble {
+      background: linear-gradient(180deg, #1c2944, #17223a);
+      border-color: rgba(124, 108, 255, 0.26);
+      border-top-right-radius: 6px;
+    }
+    .message.assistant .bubble { border-top-left-radius: 6px; }
+
+    .prompt-text {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      line-height: 1.5;
+      font-size: 14.5px;
+    }
+
+    .user-attachment {
+      margin-bottom: 9px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #080b12;
+      max-width: 280px;
+    }
+    .user-attachment img {
+      display: block;
+      width: 100%;
+      max-height: 220px;
+      object-fit: contain;
+    }
+
+    .meta {
+      margin-top: 9px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.4;
+    }
+    .meta .dot { color: var(--muted-2); }
+
+    /* Generation card */
+    .gen-card {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      min-width: min(360px, 72vw);
+      padding: 3px 2px;
+    }
+    .spinner {
+      width: 24px;
+      height: 24px;
+      flex: 0 0 auto;
+      margin-top: 1px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(255,255,255,0.12);
+      border-top-color: var(--accent-2);
+      border-right-color: var(--accent);
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .gen-info { flex: 1 1 auto; min-width: 0; }
+    .gen-status { font-size: 13.5px; font-weight: 600; color: #dbe5f8; }
+    .gen-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .progress-track {
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(255,255,255,0.09);
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.4s ease;
+    }
+    .progress-fill.indeterminate {
+      width: 38%;
+      animation: indeterminate 1.25s ease-in-out infinite;
+    }
+    @keyframes indeterminate {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(300%); }
+    }
+
+    .result-image-wrap {
+      display: block;
+      margin: -2px -2px 10px;
+      border-radius: 13px;
+      overflow: hidden;
+      background: #05070c;
+      border: 1px solid var(--border);
+      line-height: 0;
+    }
+    .result-image-wrap img {
+      display: block;
+      width: 100%;
+      max-width: 640px;
+      max-height: 580px;
+      object-fit: contain;
+      height: auto;
+      cursor: zoom-in;
+    }
+    .msg-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 11px;
+    }
+    .msg-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: rgba(24, 34, 54, 0.85);
+      color: #d5def2;
+      padding: 7px 11px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .msg-action:hover { background: var(--panel-2); border-color: var(--border-strong); }
+    .msg-action svg { width: 13px; height: 13px; }
+
+    .error-box {
+      border: 1px solid rgba(255, 107, 125, 0.35);
+      background: rgba(255, 107, 125, 0.08);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: #ffd6dc;
+      font-size: 13px;
+      line-height: 1.45;
+      word-break: break-word;
+      white-space: pre-wrap;
+      max-width: 560px;
+    }
+    .error-box strong { display: block; color: #ff9baa; font-size: 12.5px; margin-bottom: 4px; letter-spacing: 0.02em; }
+
+    /* Composer */
+    .composer-wrap {
+      flex: 0 0 auto;
+      padding: 0 0 12px;
+      position: relative;
+    }
+    .composer {
+      background: rgba(15, 21, 34, 0.94);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+      padding: 10px 10px 8px;
+      backdrop-filter: blur(14px);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .composer:focus-within {
+      border-color: rgba(124, 108, 255, 0.55);
+      box-shadow: 0 16px 50px rgba(0,0,0,0.4), 0 0 0 3px rgba(124,108,255,0.10);
+    }
+
+    .attachment-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 5px 9px;
+      margin-bottom: 3px;
+      border-bottom: 1px solid var(--border);
+    }
+    .attachment-bar.hidden { display: none; }
+    .attachment-thumb {
+      width: 42px;
+      height: 42px;
+      border-radius: 9px;
+      object-fit: cover;
+      border: 1px solid var(--border-strong);
+      background: #05070c;
+      flex: 0 0 auto;
+    }
+    .attachment-info { min-width: 0; flex: 1 1 auto; }
+    .attachment-label {
+      font-size: 12px;
+      font-weight: 650;
+      color: #d7e0f4;
+    }
+    .attachment-name {
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .remove-attachment {
+      width: 28px;
+      height: 28px;
+      flex: 0 0 auto;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .remove-attachment:hover { background: rgba(255,255,255,0.07); color: #fff; }
+
+    #prompt {
+      width: 100%;
+      resize: none;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--text);
+      font-size: 14.5px;
+      line-height: 1.5;
+      padding: 7px 6px 4px;
+      min-height: 42px;
+      max-height: 200px;
+      display: block;
+    }
+    #prompt::placeholder { color: var(--muted-2); }
+
+    .composer-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-top: 4px;
+    }
+    .left-tools, .right-tools { display: flex; align-items: center; gap: 7px; }
+    .left-tools { flex: 1 1 auto; min-width: 0; }
+    .right-tools { flex: 0 0 auto; }
+
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #aebbd5;
+      padding: 7px 9px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.06); color: #fff; }
+    .tool-btn.active { background: rgba(124,108,255,0.16); border-color: rgba(124,108,255,0.32); color: #d9d4ff; }
+    .tool-btn svg { width: 16px; height: 16px; }
+
+    .send-btn {
+      border: 0;
+      background: linear-gradient(135deg, var(--accent), #5aa7ff 55%, var(--accent-2));
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.01em;
+      padding: 10px 16px;
+      border-radius: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      box-shadow: 0 8px 22px rgba(94, 128, 255, 0.30);
+      transition: filter 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+      min-height: 38px;
+    }
+    .send-btn:hover:not(:disabled) { filter: brightness(1.08); }
+    .send-btn:active:not(:disabled) { transform: translateY(1px); }
+    .send-btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+    .send-btn svg { width: 15px; height: 15px; }
+
+    .settings-panel {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 16px;
+      padding: 10px 5px 2px;
+      margin-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .settings-panel.hidden { display: none; }
+    .setting {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .setting input[type="number"], .setting select {
+      background: #0c1320;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+    .setting input[type="number"] { width: 76px; }
+    .setting select { width: 118px; }
+    .setting input[type="number"]:focus, .setting select:focus { border-color: rgba(124,108,255,0.6); }
+    .strength-setting { transition: opacity 0.15s ease; }
+    .composer:not(.has-image) .strength-setting { opacity: 0.42; }
+    .composer:not(.has-image) .strength-setting input { cursor: not-allowed; }
+    .strength-setting input[type="range"] { width: 108px; accent-color: var(--accent); }
+    .strength-value { min-width: 28px; color: #d3dcf0; font-variant-numeric: tabular-nums; }
+
+    .footnote {
+      margin: 8px 4px 0;
+      text-align: center;
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--muted-2);
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      top: 18px;
+      transform: translate(-50%, -12px);
+      background: #1a2336;
+      border: 1px solid var(--border-strong);
+      color: #eef2fb;
+      padding: 10px 14px;
+      border-radius: 11px;
+      box-shadow: var(--shadow);
+      font-size: 12.5px;
+      z-index: 50;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: min(520px, 90vw);
+      text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    @media (max-width: 720px) {
+      .app { padding: 0 10px; }
+      .brand-title span { display: none; }
+      .model-pill { max-width: 160px; font-size: 11px; padding: 6px 9px; }
+      .ghost-btn span { display: none; }
+      .ghost-btn { padding: 8px; }
+      .message { max-width: 96%; }
+      .message .avatar { width: 26px; height: 26px; border-radius: 8px; }
+      .gen-card { min-width: 0; width: 100%; }
+      .bubble { padding: 11px 12px; }
+      .tool-btn span { display: none; }
+      .composer { border-radius: 17px; }
+      .footnote { font-size: 10px; padding: 0 6px; }
+      .examples { gap: 6px; }
+      .example-chip { font-size: 12px; padding: 8px 11px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+            <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">genmypic <span>Image Chat</span></div>
+          <div class="brand-sub">
+            <span id="statusDot" class="status-dot" aria-hidden="true"></span>
+            <span id="statusText">connecting…</span>
+            <span aria-hidden="true">·</span>
+            <span id="modelPill" class="model-pill" style="display:none"></span>
+            <span id="modelLabel">loading model…</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-spacer"></div>
+      <button id="newChatBtn" class="ghost-btn" type="button" title="Start a new chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+        <span>New chat</span>
+      </button>
+    </header>
+
+    <main id="messages" class="messages" aria-live="polite">
+      <section class="welcome" id="welcome">
+        <div class="welcome-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="url(#g)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <defs>
+              <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#a99bff"/>
+                <stop offset="1" stop-color="#63d8ff"/>
+              </linearGradient>
+            </defs>
+            <rect x="3" y="4" width="18" height="16" rx="4"/>
+            <circle cx="8.5" cy="9.5" r="1.4" fill="url(#g)" stroke="none"/>
+            <path d="M4 16l4.5-4.5 3.5 3.5 2.5-2.5L20 17"/>
+          </svg>
+        </div>
+        <h1>Create images. Edit your photos.</h1>
+        <p>Type a prompt to generate an image from scratch, or attach an image and describe the changes you want. Everything runs in a temporary GitHub Actions session through a Cloudflare Quick Tunnel.</p>
+        <div class="hint-row">
+          <span class="hint-chip">Text → image</span>
+          <span class="hint-chip">Image + prompt → edit</span>
+          <span class="hint-chip">CPU generation · may take several minutes</span>
+        </div>
+        <div class="examples" id="examples">
+          <button class="example-chip" type="button" data-prompt="a cozy wooden cabin in a snowy forest at sunset, warm glowing windows, ultra detailed photograph">A cozy cabin in a snowy forest at sunset…</button>
+          <button class="example-chip" type="button" data-prompt="Portrait of a traveler in a neon-lit Tokyo street at night, rain reflections, cinematic photo, shallow depth of field">Cinematic portrait in neon Tokyo…</button>
+          <button class="example-chip" type="button" data-prompt="Turn this image into a soft watercolor painting while keeping the same composition">Attach an image, then: turn it into a watercolor…</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="composer-wrap">
+      <div class="composer" id="composer">
+        <div class="attachment-bar hidden" id="attachmentBar">
+          <img id="attachmentThumb" class="attachment-thumb" alt="Attached image preview">
+          <div class="attachment-info">
+            <div class="attachment-label">Image attached · edit mode</div>
+            <div class="attachment-name" id="attachmentName"></div>
+          </div>
+          <button id="removeAttachmentBtn" class="remove-attachment" type="button" title="Remove image" aria-label="Remove attached image">×</button>
+        </div>
+
+        <textarea id="prompt" rows="1" maxlength="2000" placeholder="Describe the image to create, or attach an image and describe how to edit it…" aria-label="Prompt"></textarea>
+
+        <div class="composer-row">
+          <div class="left-tools">
+            <label class="tool-btn attach-btn" for="fileInput" title="Attach an image to edit">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21.4 11.1l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.9 1.9 0 0 1-2.7-2.7l8.1-8.1"/>
+              </svg>
+              <span>Add image</span>
+              <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            </label>
+            <button id="settingsToggle" class="tool-btn" type="button" aria-expanded="false" aria-controls="settingsPanel" title="Generation settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h10M18 7h2M4 17h2M10 17h10"/>
+                <circle cx="16" cy="7" r="2"/>
+                <circle cx="8" cy="17" r="2"/>
+              </svg>
+              <span>Settings</span>
+            </button>
+          </div>
+          <div class="right-tools">
+            <button id="sendBtn" class="send-btn" type="button" disabled>
+              <span id="sendLabel">Generate</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-panel hidden" id="settingsPanel">
+          <label class="setting">Steps
+            <input id="stepsInput" type="number" min="1" max="50" step="1" value="20" inputmode="numeric">
+          </label>
+          <label class="setting">Size
+            <select id="sizeSelect">
+              <option value="512x512">512 × 512</option>
+              <option value="768x768">768 × 768</option>
+              <option value="1024x1024">1024 × 1024</option>
+            </select>
+          </label>
+          <label class="setting">Seed
+            <input id="seedInput" type="number" value="-1" step="1" inputmode="numeric" title="-1 picks a random seed">
+          </label>
+          <label class="setting strength-setting" title="Only used when an image is attached. Lower keeps the original composition; higher follows the prompt more.">Edit strength
+            <input id="strengthInput" type="range" min="0.10" max="1.00" step="0.05" value="0.65" disabled>
+            <span class="strength-value" id="strengthValue">0.65</span>
+          </label>
+        </div>
+      </div>
+      <p class="footnote">Attached images are center-cropped to the selected square size. Generated images are stored only for this temporary session.</p>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const els = {
+        messages: document.getElementById("messages"),
+        welcome: document.getElementById("welcome"),
+        composer: document.getElementById("composer"),
+        prompt: document.getElementById("prompt"),
+        fileInput: document.getElementById("fileInput"),
+        attachmentBar: document.getElementById("attachmentBar"),
+        attachmentThumb: document.getElementById("attachmentThumb"),
+        attachmentName: document.getElementById("attachmentName"),
+        removeAttachmentBtn: document.getElementById("removeAttachmentBtn"),
+        settingsToggle: document.getElementById("settingsToggle"),
+        settingsPanel: document.getElementById("settingsPanel"),
+        stepsInput: document.getElementById("stepsInput"),
+        sizeSelect: document.getElementById("sizeSelect"),
+        seedInput: document.getElementById("seedInput"),
+        strengthInput: document.getElementById("strengthInput"),
+        strengthValue: document.getElementById("strengthValue"),
+        sendBtn: document.getElementById("sendBtn"),
+        sendLabel: document.getElementById("sendLabel"),
+        newChatBtn: document.getElementById("newChatBtn"),
+        statusDot: document.getElementById("statusDot"),
+        statusText: document.getElementById("statusText"),
+        modelLabel: document.getElementById("modelLabel"),
+        toast: document.getElementById("toast"),
+      };
+
+      const state = {
+        config: null,
+        busy: false,
+        selectedFile: null,
+        selectedPreviewUrl: null,
+        toastTimer: null,
+      };
+
+      const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp"];
+      const MAX_UPLOAD_MB = 15;
+
+      // ---------------- Utilities ----------------
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      function showToast(text, ms = 3200) {
+        els.toast.textContent = text;
+        els.toast.classList.add("show");
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => els.toast.classList.remove("show"), ms);
+      }
+
+      function formatElapsed(seconds) {
+        const s = Math.max(0, Math.round(Number(seconds) || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const sec = s % 60;
+        if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+        return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+      }
+
+      function formatBytes(bytes) {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }
+
+      function scrollToBottom(behavior = "smooth") {
+        requestAnimationFrame(() => {
+          els.messages.scrollTo({ top: els.messages.scrollHeight, behavior });
+        });
+      }
+
+      function hideWelcome() {
+        const w = document.getElementById("welcome");
+        if (w) w.remove();
+      }
+
+      function setBusy(busy) {
+        state.busy = busy;
+        els.sendBtn.disabled = busy || !state.config;
+        els.sendLabel.textContent = busy ? "Generating…" : "Generate";
+      }
+
+      function autoResizePrompt() {
+        els.prompt.style.height = "auto";
+        els.prompt.style.height = Math.min(els.prompt.scrollHeight, 200) + "px";
+      }
+
+      // ---------------- Config ----------------
+      async function loadConfig() {
+        try {
+          const res = await fetch("/api/config", { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const cfg = await res.json();
+          state.config = cfg;
+
+          els.modelLabel.textContent = cfg.model_label || cfg.model;
+          els.statusDot.classList.remove("offline");
+          els.statusDot.classList.add("online");
+          els.statusText.textContent = "online";
+
+          els.stepsInput.min = String(cfg.min_steps);
+          els.stepsInput.max = String(cfg.max_steps);
+          els.stepsInput.value = String(cfg.default_steps);
+          els.strengthInput.min = String(cfg.min_strength);
+          els.strengthInput.max = String(cfg.max_strength);
+          els.strengthInput.value = String(cfg.default_strength);
+          els.strengthValue.textContent = Number(cfg.default_strength).toFixed(2);
+
+          const sizes = Array.isArray(cfg.sizes) && cfg.sizes.length ? cfg.sizes : [512, 768, 1024];
+          els.sizeSelect.innerHTML = "";
+          for (const s of sizes) {
+            const opt = document.createElement("option");
+            opt.value = `${s}x${s}`;
+            opt.textContent = `${s} × ${s}`;
+            els.sizeSelect.appendChild(opt);
+          }
+          const desiredSize = `${cfg.default_width}x${cfg.default_height}`;
+          if ([...els.sizeSelect.options].some((o) => o.value === desiredSize)) {
+            els.sizeSelect.value = desiredSize;
+          }
+
+          setBusy(false);
+        } catch (err) {
+          state.config = null;
+          els.statusDot.classList.remove("online");
+          els.statusDot.classList.add("offline");
+          els.statusText.textContent = "offline";
+          els.modelLabel.textContent = "backend unavailable";
+          setBusy(false);
+          showToast("Could not connect to the image server. Is the workflow still running?", 5000);
+        }
+      }
+
+      // ---------------- Attachments ----------------
+      function setSelectedFile(file) {
+        if (!file) return;
+        const type = (file.type || "").toLowerCase();
+        if (!ALLOWED_TYPES.includes(type)) {
+          showToast("Please choose a PNG, JPEG, or WebP image.");
+          return;
+        }
+        const limit = (state.config && state.config.max_upload_mb) || MAX_UPLOAD_MB;
+        if (file.size > limit * 1024 * 1024) {
+          showToast(`Image is too large (max ${limit} MB).`);
+          return;
+        }
+        if (state.selectedPreviewUrl) URL.revokeObjectURL(state.selectedPreviewUrl);
+        state.selectedFile = file;
+        state.selectedPreviewUrl = URL.createObjectURL(file);
+        els.attachmentThumb.src = state.selectedPreviewUrl;
+        els.attachmentName.textContent = `${file.name || "image"} · ${formatBytes(file.size)}`;
+        els.attachmentBar.classList.remove("hidden");
+        els.composer.classList.add("has-image");
+        els.strengthInput.disabled = false;
+        els.fileInput.value = "";
+        autoResizePrompt();
+      }
+
+      function clearAttachment(revoke = true) {
+        if (revoke && state.selectedPreviewUrl) URL.revokeObjectURL(state.selectedPreviewUrl);
+        state.selectedFile = null;
+        state.selectedPreviewUrl = null;
+        els.attachmentThumb.removeAttribute("src");
+        els.attachmentName.textContent = "";
+        els.attachmentBar.classList.add("hidden");
+        els.composer.classList.remove("has-image");
+        els.strengthInput.disabled = true;
+        els.fileInput.value = "";
+      }
+
+      // ---------------- Message rendering ----------------
+      function makeAvatar(kind) {
+        const avatar = document.createElement("div");
+        avatar.className = "avatar";
+        if (kind === "user") {
+          avatar.textContent = "You";
+        } else {
+          avatar.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>';
+        }
+        return avatar;
+      }
+
+      function buildMeta(params, modelLabel) {
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const parts = [];
+        if (params.has_image) {
+          parts.push(`Edit · strength ${Number(params.strength).toFixed(2)}`);
+        } else {
+          parts.push("Create");
+        }
+        parts.push(`${params.width}×${params.height}`);
+        parts.push(`${params.steps} steps`);
+        parts.push(`seed ${params.seed}`);
+        parts.push(modelLabel || "");
+        const filtered = parts.filter(Boolean);
+        filtered.forEach((part, idx) => {
+          if (idx > 0) {
+            const dot = document.createElement("span");
+            dot.className = "dot";
+            dot.textContent = "·";
+            meta.appendChild(dot);
+          }
+          const span = document.createElement("span");
+          span.textContent = part;
+          meta.appendChild(span);
+        });
+        return meta;
+      }
+
+      function addUserMessage(prompt, previewUrl, params) {
+        hideWelcome();
+        const msg = document.createElement("div");
+        msg.className = "message user";
+        msg.appendChild(makeAvatar("user"));
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+
+        if (previewUrl) {
+          const wrap = document.createElement("div");
+          wrap.className = "user-attachment";
+          const img = document.createElement("img");
+          img.src = previewUrl;
+          img.alt = "Attached image";
+          wrap.appendChild(img);
+          bubble.appendChild(wrap);
+        }
+
+        const text = document.createElement("div");
+        text.className = "prompt-text";
+        text.textContent = prompt;
+        bubble.appendChild(text);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const parts = [
+          params.has_image ? "Edit image" : "Create image",
+          `${params.width}×${params.height}`,
+          `${params.steps} steps`,
+        ];
+        if (params.has_image) parts.push(`strength ${Number(params.strength).toFixed(2)}`);
+        parts.forEach((part, idx) => {
+          if (idx > 0) {
+            const dot = document.createElement("span");
+            dot.className = "dot";
+            dot.textContent = "·";
+            meta.appendChild(dot);
+          }
+          const s = document.createElement("span");
+          s.textContent = part;
+          meta.appendChild(s);
+        });
+        bubble.appendChild(meta);
+
+        msg.appendChild(bubble);
+        els.messages.appendChild(msg);
+        scrollToBottom();
+      }
+
+      function addPendingMessage() {
+        hideWelcome();
+        const msg = document.createElement("div");
+        msg.className = "message assistant";
+        msg.appendChild(makeAvatar("assistant"));
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+
+        const card = document.createElement("div");
+        card.className = "gen-card";
+
+        const spinner = document.createElement("div");
+        spinner.className = "spinner";
+        spinner.setAttribute("aria-hidden", "true");
+
+        const info = document.createElement("div");
+        info.className = "gen-info";
+
+        const statusEl = document.createElement("div");
+        statusEl.className = "gen-status";
+        statusEl.textContent = "Queued…";
+
+        const subEl = document.createElement("div");
+        subEl.className = "gen-sub";
+        subEl.textContent = "Waiting for the CPU worker";
+
+        const track = document.createElement("div");
+        track.className = "progress-track";
+        const fill = document.createElement("div");
+        fill.className = "progress-fill indeterminate";
+        track.appendChild(fill);
+
+        info.appendChild(statusEl);
+        info.appendChild(subEl);
+        info.appendChild(track);
+        card.appendChild(spinner);
+        card.appendChild(info);
+        bubble.appendChild(card);
+        msg.appendChild(bubble);
+        els.messages.appendChild(msg);
+        scrollToBottom();
+
+        return { msg, bubble, spinner, statusEl, subEl, fill, track };
+      }
+
+      function updatePending(pending, job) {
+        const elapsed = formatElapsed(job.elapsed_seconds || 0);
+        if (job.status === "queued") {
+          pending.spinner.style.display = "";
+          pending.statusEl.textContent = "Queued…";
+          pending.subEl.textContent = job.queue_position
+            ? `Position ${job.queue_position} in queue · ${elapsed} elapsed`
+            : `Waiting for the CPU worker · ${elapsed} elapsed`;
+          pending.fill.classList.add("indeterminate");
+          pending.fill.style.width = "";
+          return;
+        }
+        if (job.status === "running") {
+          pending.spinner.style.display = "";
+          const progress = job.progress;
+          if (progress && progress.total > 0) {
+            const pct = Math.max(0, Math.min(100, Math.round((progress.current / progress.total) * 100)));
+            pending.statusEl.textContent = `Generating image · step ${progress.current}/${progress.total}`;
+            pending.subEl.textContent = `Elapsed ${elapsed} · CPU inference in progress`;
+            pending.fill.classList.remove("indeterminate");
+            pending.fill.style.width = `${pct}%`;
+          } else {
+            pending.statusEl.textContent = "Generating image…";
+            pending.subEl.textContent = `Elapsed ${elapsed} · loading model or decoding image`;
+            pending.fill.classList.add("indeterminate");
+            pending.fill.style.width = "";
+          }
+        }
+      }
+
+      function finishDone(pending, job) {
+        pending.bubble.innerHTML = "";
+        const link = document.createElement("a");
+        link.className = "result-image-wrap";
+        link.href = job.image_url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.title = "Open full image in a new tab";
+        const img = document.createElement("img");
+        img.src = job.image_url;
+        img.alt = "Generated image";
+        img.loading = "eager";
+        link.appendChild(img);
+        pending.bubble.appendChild(link);
+
+        pending.bubble.appendChild(buildMeta(job.params, job.model));
+
+        const actions = document.createElement("div");
+        actions.className = "msg-actions";
+
+        const download = document.createElement("a");
+        download.className = "msg-action";
+        download.href = job.image_url;
+        download.download = `genmypic_${job.id}.png`;
+        download.target = "_blank";
+        download.rel = "noopener";
+        download.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>Download</span>';
+        actions.appendChild(download);
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "msg-action";
+        editBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4"/></svg><span>Edit this image</span>';
+        editBtn.addEventListener("click", () => useAsInput(job.id, job.image_url));
+        actions.appendChild(editBtn);
+
+        pending.bubble.appendChild(actions);
+        requestAnimationFrame(() => {
+          els.messages.scrollTo({ top: els.messages.scrollHeight, behavior: "smooth" });
+        });
+      }
+
+      function finishError(pending, message) {
+        pending.bubble.innerHTML = "";
+        const box = document.createElement("div");
+        box.className = "error-box";
+        const strong = document.createElement("strong");
+        strong.textContent = "Generation failed";
+        const p = document.createElement("div");
+        p.textContent = message || "Unknown error.";
+        box.appendChild(strong);
+        box.appendChild(p);
+        pending.bubble.appendChild(box);
+        scrollToBottom();
+      }
+
+      async function useAsInput(jobId, imageUrl) {
+        try {
+          const res = await fetch(imageUrl, { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          const file = new File([blob], `generated-${jobId}.png`, { type: blob.type || "image/png" });
+          setSelectedFile(file);
+          els.prompt.focus();
+          els.composer.scrollIntoView({ behavior: "smooth", block: "end" });
+          showToast("Image added to the editor — describe how you want to change it.");
+        } catch (err) {
+          showToast("Could not load that image for editing.");
+        }
+      }
+
+      // ---------------- Generation flow ----------------
+      function clampSteps(raw) {
+        const cfg = state.config;
+        let n = Number.parseInt(raw, 10);
+        if (!Number.isFinite(n)) n = cfg.default_steps;
+        return Math.min(cfg.max_steps, Math.max(cfg.min_steps, n));
+      }
+
+      async function pollJob(jobId, pending) {
+        let failures = 0;
+        while (true) {
+          await sleep(2000);
+          let res;
+          try {
+            res = await fetch(`/api/jobs/${jobId}`, { cache: "no-store" });
+          } catch (err) {
+            failures += 1;
+            if (failures >= 15) {
+              finishError(pending, "Lost connection to the server while waiting for the image.");
+              break;
+            }
+            pending.statusEl.textContent = "Reconnecting…";
+            pending.subEl.textContent = "Waiting for the network connection";
+            pending.fill.classList.add("indeterminate");
+            continue;
+          }
+          if (res.status === 404) {
+            finishError(pending, "This generation job is no longer available on the server.");
+            break;
+          }
+          if (!res.ok) {
+            failures += 1;
+            if (failures >= 15) {
+              finishError(pending, `Server error while checking the job (HTTP ${res.status}).`);
+              break;
+            }
+            continue;
+          }
+          let job;
+          try {
+            job = await res.json();
+          } catch (err) {
+            failures += 1;
+            continue;
+          }
+          failures = 0;
+          updatePending(pending, job);
+          if (job.status === "done") {
+            finishDone(pending, job);
+            break;
+          }
+          if (job.status === "error") {
+            finishError(pending, job.error || "Generation failed.");
+            break;
+          }
+        }
+        setBusy(false);
+        refreshModelLabel();
+      }
+
+      function refreshModelLabel() {
+        // Model label is static per session; nothing to refresh.
+      }
+
+      async function submit() {
+        if (state.busy) return;
+        if (!state.config) {
+          showToast("The backend is not ready yet.");
+          return;
+        }
+        const prompt = els.prompt.value.trim();
+        if (!prompt) {
+          showToast("Enter a prompt first.");
+          els.prompt.focus();
+          return;
+        }
+        if (prompt.length > (state.config.max_prompt_chars || 2000)) {
+          showToast("Prompt is too long.");
+          return;
+        }
+
+        const steps = clampSteps(els.stepsInput.value);
+        els.stepsInput.value = String(steps);
+        const [width, height] = (els.sizeSelect.value || "512x512").split("x").map(Number);
+        const seedRaw = els.seedInput.value.trim() || "-1";
+        if (!/^-?\d+$/.test(seedRaw)) {
+          showToast("Seed must be an integer (or -1 for random).");
+          els.seedInput.focus();
+          return;
+        }
+        const strength = Number.parseFloat(els.strengthInput.value) || state.config.default_strength;
+
+        const fd = new FormData();
+        fd.append("prompt", prompt);
+        fd.append("steps", String(steps));
+        fd.append("width", String(width));
+        fd.append("height", String(height));
+        fd.append("seed", seedRaw);
+        const file = state.selectedFile;
+        if (file) {
+          fd.append("image", file, file.name || "input.png");
+          fd.append("strength", Number(strength).toFixed(2));
+        }
+
+        setBusy(true);
+        els.sendBtn.disabled = true;
+
+        let res;
+        try {
+          res = await fetch("/api/generate", { method: "POST", body: fd });
+        } catch (err) {
+          setBusy(false);
+          showToast("Could not reach the server. Check that the workflow is still running.", 4500);
+          return;
+        }
+
+        if (!res.ok) {
+          let message = `Request failed (HTTP ${res.status}).`;
+          try {
+            const data = await res.json();
+            if (data && data.error) message = data.error;
+          } catch (_) {}
+          setBusy(false);
+          showToast(message, 5000);
+          return;
+        }
+
+        let data;
+        try {
+          data = await res.json();
+        } catch (err) {
+          setBusy(false);
+          showToast("Server returned an invalid response.");
+          return;
+        }
+
+        const messagePreview = file ? URL.createObjectURL(file) : null;
+        const userParams = {
+          has_image: Boolean(file),
+          width,
+          height,
+          steps,
+          seed: data.seed,
+          strength: file ? Number(strength) : null,
+        };
+
+        addUserMessage(prompt, messagePreview, userParams);
+        els.prompt.value = "";
+        autoResizePrompt();
+        clearAttachment();
+
+        const pending = addPendingMessage();
+        pollJob(data.job_id, pending);
+      }
+
+      // ---------------- Event wiring ----------------
+      els.sendBtn.addEventListener("click", submit);
+
+      els.prompt.addEventListener("input", autoResizePrompt);
+      els.prompt.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          submit();
+        }
+      });
+
+      els.fileInput.addEventListener("change", () => {
+        const file = els.fileInput.files && els.fileInput.files[0];
+        if (file) setSelectedFile(file);
+      });
+
+      els.removeAttachmentBtn.addEventListener("click", () => clearAttachment());
+
+      els.strengthInput.addEventListener("input", () => {
+        els.strengthValue.textContent = Number(els.strengthInput.value).toFixed(2);
+      });
+
+      els.settingsToggle.addEventListener("click", () => {
+        const hidden = els.settingsPanel.classList.toggle("hidden");
+        els.settingsToggle.classList.toggle("active", !hidden);
+        els.settingsToggle.setAttribute("aria-expanded", String(!hidden));
+      });
+
+      els.newChatBtn.addEventListener("click", () => {
+        if (state.busy) {
+          if (!window.confirm("An image is still being generated. Reload and start a new chat?")) return;
+        }
+        window.location.reload();
+      });
+
+      const examples = document.getElementById("examples");
+      if (examples) {
+        examples.addEventListener("click", (event) => {
+          const btn = event.target.closest(".example-chip");
+          if (!btn) return;
+          els.prompt.value = btn.dataset.prompt || "";
+          autoResizePrompt();
+          els.prompt.focus();
+        });
+      }
+
+      // Drag and drop image onto the composer/chat.
+      const dropZone = document.querySelector(".app");
+      ["dragover", "drop"].forEach((type) => {
+        dropZone.addEventListener(type, (event) => {
+          event.preventDefault();
+          if (type === "drop") {
+            const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+            if (file) setSelectedFile(file);
+          }
+        });
+      });
+
+      window.addEventListener("beforeunload", () => {
+        if (state.selectedPreviewUrl) URL.revokeObjectURL(state.selectedPreviewUrl);
+      });
+
+      // ---------------- Boot ----------------
+      autoResizePrompt();
+      loadConfig();
+    })();
+  </script>
+</body>
+</html>
