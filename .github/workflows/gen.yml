@@ -9,13 +9,15 @@ on:
         type: string
         default: "a cozy wooden cabin in a snowy forest at sunset, warm glowing windows, ultra detailed photograph"
       model:
-        description: "INT8 model to run (SDXL-Turbo q8_0 or Hyper-SDXL 8-step on SDXL q8_0)"
+        description: "Model to run (SDXL-Turbo, Hyper-SDXL, SDXL 1.0 base, or Realistic Vision V5.1 SD 1.5)"
         required: false
         type: choice
         default: sdxl-turbo
         options:
           - sdxl-turbo
           - hyper-sdxl
+          - sdxl-1.0
+          - realistic-vision-5.1
       steps:
         description: "Sampling steps (8-30)"
         required: false
@@ -90,11 +92,17 @@ env:
   TURBO_MODEL_URL: https://huggingface.co/OlegSkutte/sdxl-turbo-GGUF/resolve/main/sd_xl_turbo_1.0.q8_0.gguf
   TURBO_MODEL_FILE: sd_xl_turbo_1.0.q8_0.gguf
 
-  # INT8 (q8_0 GGUF) SDXL base (~4.2 GB) + Hyper-SDXL 8-step CFG LoRA (~750 MB).
-  HYPER_BASE_URL: https://huggingface.co/kostakoff/stable-diffusion-xl-base-1.0-GGUF/resolve/main/sd_xl_base_1.0_0_Q8_0.gguf
-  HYPER_BASE_FILE: sd_xl_base_1.0_0_Q8_0.gguf
+  # INT8 (q8_0 GGUF) SDXL 1.0 base (~4.2 GB), used by both sdxl-1.0 and hyper-sdxl.
+  SDXL_BASE_URL: https://huggingface.co/kostakoff/stable-diffusion-xl-base-1.0-GGUF/resolve/main/sd_xl_base_1.0_0_Q8_0.gguf
+  SDXL_BASE_FILE: sd_xl_base_1.0_0_Q8_0.gguf
+  # Hyper-SDXL 8-step CFG LoRA (~750 MB).
   HYPER_LORA_URL: https://huggingface.co/ByteDance/Hyper-SD/resolve/main/Hyper-SDXL-8steps-CFG-lora.safetensors
   HYPER_LORA_FILE: Hyper-SDXL-8steps-CFG-lora.safetensors
+
+  # Realistic Vision V5.1 (SD 1.5) fp16 full checkpoint (~2.1 GB, includes VAE).
+  # Quantized to q8_0 on load with --type q8_0 (no prebuilt GGUF exists for V5.1).
+  REALISTIC_VISION_URL: https://huggingface.co/SG161222/Realistic_Vision_V5.1_noVAE/resolve/main/Realistic_Vision_V5.1_fp16-no-ema.safetensors
+  REALISTIC_VISION_FILE: Realistic_Vision_V5.1_fp16-no-ema.safetensors
 
 jobs:
   generate:
@@ -131,7 +139,7 @@ jobs:
           chmod +x bin/sd-cli
           ./bin/sd-cli --version
 
-      - name: Download INT8 model from Hugging Face
+      - name: Download model from Hugging Face
         run: |
           set -euo pipefail
           mkdir -p models
@@ -143,17 +151,29 @@ jobs:
               ls -lh "models/$TURBO_MODEL_FILE"
               ;;
             hyper-sdxl)
-              echo "Downloading SDXL base INT8 (q8_0 GGUF) + Hyper-SDXL 8-step LoRA..."
+              echo "Downloading SDXL-base INT8 (q8_0 GGUF) + Hyper-SDXL 8-step LoRA..."
               mkdir -p models/loras
               curl -fsSL --retry 5 --retry-delay 5 \
-                -o "models/$HYPER_BASE_FILE" "$HYPER_BASE_URL" &
+                -o "models/$SDXL_BASE_FILE" "$SDXL_BASE_URL" &
               base_pid=$!
               curl -fsSL --retry 5 --retry-delay 5 \
                 -o "models/loras/$HYPER_LORA_FILE" "$HYPER_LORA_URL" &
               lora_pid=$!
               wait "$base_pid"
               wait "$lora_pid"
-              ls -lh "models/$HYPER_BASE_FILE" "models/loras/$HYPER_LORA_FILE"
+              ls -lh "models/$SDXL_BASE_FILE" "models/loras/$HYPER_LORA_FILE"
+              ;;
+            sdxl-1.0)
+              echo "Downloading SDXL 1.0 base INT8 (q8_0 GGUF)..."
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$SDXL_BASE_FILE" "$SDXL_BASE_URL"
+              ls -lh "models/$SDXL_BASE_FILE"
+              ;;
+            realistic-vision-5.1)
+              echo "Downloading Realistic Vision V5.1 (SD 1.5) fp16 checkpoint..."
+              curl -fsSL --retry 5 --retry-delay 5 \
+                -o "models/$REALISTIC_VISION_FILE" "$REALISTIC_VISION_URL"
+              ls -lh "models/$REALISTIC_VISION_FILE"
               ;;
             *)
               echo "Unknown model: $MODEL" >&2
@@ -162,7 +182,7 @@ jobs:
           esac
           df -h /
 
-      - name: Generate image (8-30 steps)
+      - name: Generate image (8-300 steps)
         id: gen
         run: |
           set -euo pipefail
@@ -171,7 +191,7 @@ jobs:
           # but re-check so the CLI invocation is always safe).
           [[ "$STEPS" =~ ^[0-9]+$ ]] || { echo "steps must be an integer (got: $STEPS)" >&2; exit 1; }
           if [ "$STEPS" -lt 8 ] || [ "$STEPS" -gt 300 ]; then
-            echo "steps must be between 8 and 30 (got: $STEPS)" >&2
+            echo "steps must be between 8 and 300 (got: $STEPS)" >&2
             exit 1
           fi
           for dim in "$WIDTH" "$HEIGHT"; do
@@ -200,7 +220,18 @@ jobs:
               # Hyper-SDXL 8-step CFG LoRA: CFG scale 5-8 is supported; use 5.0.
               # The LoRA is selected by its <lora:NAME:WEIGHT> tag in the prompt.
               FULL_PROMPT="${PROMPT}<lora:${HYPER_LORA_FILE%.safetensors}:1>"
-              model_args=(-m "models/$HYPER_BASE_FILE" --lora-model-dir models/loras --cfg-scale 5.0 --sampling-method euler)
+              model_args=(-m "models/$SDXL_BASE_FILE" --lora-model-dir models/loras --cfg-scale 5.0 --sampling-method euler)
+              ;;
+            sdxl-1.0)
+              # SDXL 1.0 base (no LoRA): DPM++ 2M Karras, CFG 7.0.
+              # Recommended: 20-30 steps, 1024x1024 for best quality.
+              model_args=(-m "models/$SDXL_BASE_FILE" --cfg-scale 7.0 --sampling-method dpm++2m --scheduler karras)
+              ;;
+            realistic-vision-5.1)
+              # Realistic Vision V5.1 (SD 1.5): quantize the fp16 checkpoint to
+              # q8_0 while loading. DPM++ 2M Karras, CFG 5.0 (model recommends 3.5-7).
+              # Recommended: 20-30 steps, 512x512 for best quality.
+              model_args=(-m "models/$REALISTIC_VISION_FILE" --type q8_0 --cfg-scale 5.0 --sampling-method dpm++2m --scheduler karras)
               ;;
             *)
               echo "Unknown model: $MODEL" >&2
